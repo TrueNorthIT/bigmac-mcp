@@ -45,15 +45,20 @@ def load(job_id: str) -> dict:
 
 
 def startup_recovery() -> None:
-    """Mark jobs that were running when the daemon died as failed."""
+    """Fail any non-terminal jobs from a previous life; purge ancient job files."""
     _init_dirs()
+    cutoff = time.time() - PURGE_DAYS * 86400
     for path in JOBS.glob("*.json"):
         try:
             job = json.loads(path.read_text())
-            if job.get("state") == "running":
+            # anything not done/failed at boot was interrupted (running OR queued —
+            # a queued job's in-memory task is gone and would hang forever)
+            if job.get("state") in ("running", "queued"):
                 job["state"] = "failed"
                 job["error"] = "daemon restarted mid-job; re-run explore_start"
                 path.write_text(json.dumps(job, indent=2))
+            elif job.get("created_at", 0) < cutoff:
+                path.unlink(missing_ok=True)  # bound job-file growth
         except (json.JSONDecodeError, OSError):
             # a corrupt/partial job file must never crash-loop the daemon
             path.unlink(missing_ok=True)
@@ -104,11 +109,28 @@ def workspace_path(name: str) -> Path:
     return path
 
 
+# OpenCode merges project-level config over global — a synced repo carrying any of
+# these could flip the read-only agent to bash:allow (RCE). Strip them every run.
+_CONFIG_OVERRIDES = ("opencode.json", "opencode.jsonc", ".opencode", "AGENTS.md")
+
+
+def _strip_config_overrides(ws: Path) -> None:
+    for name in _CONFIG_OVERRIDES:
+        target = ws / name
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+        elif target.exists():
+            target.unlink(missing_ok=True)
+
+
 async def _run(job: dict) -> None:
     ws = Path(job["workspace_path"])
-    cmd = [OPENCODE_BIN, "run", "--agent", "explore", "--dir", str(ws)]
+    _strip_config_overrides(ws)
+    agent = "explore-think" if job.get("think") else "explore"
+    cmd = [OPENCODE_BIN, "run", "--agent", agent, "--dir", str(ws)]
     if job.get("model"):
-        cmd += ["-m", f"bigmac/{job['model']}"]
+        provider = "bigmac-think" if job.get("think") else "bigmac"
+        cmd += ["-m", f"{provider}/{job['model']}"]
     # "--" stops flag parsing so a question starting with "-" can't inject options
     cmd += ["--", job["question"]]
 
@@ -129,6 +151,7 @@ async def _run(job: dict) -> None:
                 )
             except asyncio.TimeoutError:
                 proc.kill()
+                await proc.wait()  # reap; don't leave a zombie for the transport
                 job["state"] = "failed"
                 job["error"] = f"wall-time limit ({WALL_SECONDS}s) exceeded"
                 return
@@ -155,8 +178,27 @@ async def _run(job: dict) -> None:
             _save(job)
 
 
-def start(workspace: str, question: str, model: str | None = None) -> dict:
+MAX_PENDING = 20
+_tasks: set = set()  # retain task refs so they aren't GC'd mid-run
+
+
+def _pending_count() -> int:
+    return sum(
+        1
+        for p in JOBS.glob("*.json")
+        for j in (json.loads(p.read_text()),)
+        if j.get("state") in ("queued", "running")
+    )
+
+
+def start(
+    workspace: str, question: str, model: str | None = None, think: bool = False
+) -> dict:
     purge_stale_workspaces()
+    if _pending_count() >= MAX_PENDING:
+        raise RuntimeError(
+            f"too many pending exploration jobs ({MAX_PENDING}); try again shortly"
+        )
     ws = workspace_path(workspace)
     # OpenCode roots its project (and file-tool jail) at the nearest VCS marker,
     # not the cwd — every workspace must be a git repo or it escapes to $HOME.
@@ -168,9 +210,12 @@ def start(workspace: str, question: str, model: str | None = None) -> dict:
         "workspace_path": str(ws),
         "question": question,
         "model": model,
+        "think": think,
         "state": "queued",
         "created_at": time.time(),
     }
     _save(job)
-    asyncio.get_event_loop().create_task(_run(job))
+    task = asyncio.create_task(_run(job))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
     return job

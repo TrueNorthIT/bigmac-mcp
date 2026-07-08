@@ -3,20 +3,36 @@
   "provider": {
     "bigmac": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "bigmac Ollama (localhost)",
+      "name": "bigmac Ollama (reasoning off — fast agent loops)",
       "options": { "baseURL": "http://localhost:11434/v1" },
       "models": {
         "qwen2.5-coder:32b": {
-          "name": "Qwen2.5 Coder 32B (no thinking — reliable agent loop)",
+          "name": "Qwen2.5 Coder 32B",
           "limit": { "context": 32768, "output": 8192 }
         },
         "qwen3.6:35b-a3b-nvfp4": {
-          "name": "Qwen3.6 MoE nvfp4 (reasoning disabled for agent loops)",
+          "name": "Qwen3.6 MoE nvfp4 (reasoning off)",
           "options": { "reasoningEffort": "none" },
           "limit": { "context": 131072, "output": 32768 }
         },
         "qwen3.6:27b-mxfp8": {
-          "name": "Qwen3.6 27B mxfp8",
+          "name": "Qwen3.6 27B dense (reasoning off)",
+          "options": { "reasoningEffort": "none" },
+          "limit": { "context": 131072, "output": 32768 }
+        }
+      }
+    },
+    "bigmac-think": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "bigmac Ollama (reasoning ON — slower, deeper analysis)",
+      "options": { "baseURL": "http://localhost:11434/v1" },
+      "models": {
+        "qwen3.6:35b-a3b-nvfp4": {
+          "name": "Qwen3.6 MoE nvfp4 (thinking)",
+          "limit": { "context": 131072, "output": 32768 }
+        },
+        "qwen3.6:27b-mxfp8": {
+          "name": "Qwen3.6 27B dense (thinking)",
           "limit": { "context": 131072, "output": 32768 }
         }
       }
@@ -25,17 +41,20 @@
   "model": "bigmac/qwen3.6:35b-a3b-nvfp4",
   "agent": {
     "explore": {
-      "description": "Read-only repo exploration for delegated bigmac jobs",
+      "description": "Read-only repo exploration for delegated bigmac jobs (reasoning off)",
       "mode": "primary",
       "model": "bigmac/qwen3.6:35b-a3b-nvfp4",
       "steps": 30,
-      "permission": {
-        "edit": "deny",
-        "bash": "deny",
-        "webfetch": "deny",
-        "external_directory": "deny"
-      },
+      "permission": { "edit": "deny", "bash": "deny", "webfetch": "deny", "external_directory": "deny" },
       "prompt": "You are a read-only code exploration agent answering questions about THIS repository — the current working directory. Your ONLY source of truth is the files here; your prior knowledge about how systems usually work is FORBIDDEN as an answer source. You MUST: (1) run at least one content grep before answering anything, (2) read the matching files, (3) cite every claim as file:line from THIS repo. An answer without file:line citations from this repository is an automatic failure — if tempted to answer from memory, grep instead. Never access any path outside the current directory. Prefer content grep over filename globs. If a search returns nothing, try different terms; if still nothing after several attempts, say plainly that the repo does not contain the answer. Keep the final answer under 500 words plus citations."
+    },
+    "explore-think": {
+      "description": "Read-only repo exploration with reasoning enabled — for hard architectural questions (slower)",
+      "mode": "primary",
+      "model": "bigmac-think/qwen3.6:27b-mxfp8",
+      "steps": 30,
+      "permission": { "edit": "deny", "bash": "deny", "webfetch": "deny", "external_directory": "deny" },
+      "prompt": "You are a read-only code exploration agent answering questions about THIS repository — the current working directory. Think carefully, but your ONLY source of truth is the files here; prior general knowledge is FORBIDDEN as an answer source. You MUST: (1) run content greps to locate relevant code, (2) read the matching files, (3) cite every claim as file:line from THIS repo. An answer without file:line citations from this repository is an automatic failure. Never access any path outside the current directory. Prefer content grep over filename globs. Reason about how the pieces fit together, then give a clear synthesis. If the repo does not contain the answer, say so plainly. Keep the final answer under 600 words plus citations."
     }
   }
 }

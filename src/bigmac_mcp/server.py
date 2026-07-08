@@ -5,6 +5,7 @@ Clients: Claude Code sessions across the team (plugin-bundled .mcp.json).
 """
 
 import asyncio
+import contextlib
 import json
 import os
 
@@ -22,13 +23,20 @@ mcp = FastMCP(
 async def _generate_with_progress(ctx: Context, **kwargs) -> dict:
     """Run a generation, emitting progress so long calls never idle-abort."""
     task = asyncio.create_task(ollama.generate(**kwargs))
-    elapsed = 0
-    while not task.done():
-        await asyncio.wait({task}, timeout=10)
+    try:
+        elapsed = 0
+        while not task.done():
+            await asyncio.wait({task}, timeout=10)
+            if not task.done():
+                elapsed += 10
+                await ctx.report_progress(progress=elapsed)
+        return task.result()
+    finally:
+        # client disconnect / progress error must not leak the GPU generation
         if not task.done():
-            elapsed += 10
-            await ctx.report_progress(progress=elapsed)
-    return task.result()
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
 
 @mcp.tool()
@@ -105,12 +113,15 @@ async def usage() -> dict:
 
 
 @mcp.tool()
-async def explore_start(workspace: str, question: str, model: str | None = None) -> dict:
+async def explore_start(
+    workspace: str, question: str, model: str | None = None, think: bool = False
+) -> dict:
     """Start a delegated read-only exploration of a synced workspace. The local
     model runs its own bounded read/grep loop on the box (OpenCode headless).
-    Returns a job id — poll explore_status, then explore_result. Sync the repo
-    first with bigmac-sync."""
-    job = jobs.start(workspace, question, model)
+    Set think=true for hard architectural questions (reasoning enabled — slower,
+    deeper). Returns a job id — poll explore_status, then explore_result. Sync the
+    repo first with bigmac-sync."""
+    job = jobs.start(workspace, question, model, think)
     return {"job_id": job["id"], "state": job["state"]}
 
 
