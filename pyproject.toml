@@ -1,0 +1,16 @@
+[project]
+name = "bigmac-mcp"
+version = "0.1.0"
+description = "Shared MCP server on bigmac: typed Ollama tools + delegated repo exploration"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=1.12",
+    "httpx>=0.27",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bigmac_mcp"]
