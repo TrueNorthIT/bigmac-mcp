@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS LaunchDaemon for bigmac-mcp.
+  Replace "bigmac" below with the service user on your box, and adjust the two
+  paths (uv binary, project dir) if you installed elsewhere. Install steps are
+  in the README under "Run it as a service".
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.bigmac.mcp</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/bigmac/.local/bin/uv</string>
+        <string>run</string>
+        <string>--project</string>
+        <string>/Users/bigmac/bigmac-mcp</string>
+        <string>python</string>
+        <string>-m</string>
+        <string>bigmac_mcp.server</string>
+    </array>
+    <key>UserName</key><string>bigmac</string>
+    <key>WorkingDirectory</key><string>/Users/bigmac/bigmac-mcp</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key><string>/Users/bigmac</string>
+        <!-- OpenCode + uv must be on PATH for delegation to work -->
+        <key>PATH</key><string>/Users/bigmac/.local/bin:/Users/bigmac/.opencode/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>StandardOutPath</key><string>/Library/Logs/bigmac/mcp.log</string>
+    <key>StandardErrorPath</key><string>/Library/Logs/bigmac/mcp.err.log</string>
+</dict>
+</plist>
